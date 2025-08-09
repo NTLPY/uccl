@@ -402,6 +402,10 @@ void UcclRDMAEngine::handle_tx_work(void) {
     }
   }
 
+  // Do works until:
+  // 1. No more tx works.
+  // 2. Reach the max tx work budget (kMaxTxWork).
+  // 3. Transmit at least kMaxTxBytesThres bytes.
   budget = kMaxTxWork;
   while (budget--) {
     if (jring_sc_dequeue_bulk(channel_->tx_cmdq_, &tx_work, 1, nullptr) == 0)
@@ -3662,7 +3666,7 @@ void RDMAContext::__retransmit_for_flow(void* context, bool rto) {
   }
 }
 
-uint32_t RDMAContext::select_qpidx_pot(uint32_t msize, void* subflow_context) {
+uint32_t RDMAContext::selec t_qpidx_pot(uint32_t msize, void* subflow_context) {
   if (can_use_last_choice(msize)) return last_qp_choice_;
 
   auto* sublfow = reinterpret_cast<SubUcclFlow*>(subflow_context);

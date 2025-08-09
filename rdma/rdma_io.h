@@ -110,17 +110,25 @@ class CtrlChunkBuffPool : public BuffPool {
 union CtrlMeta {
   // kInstallCtx
   struct {
+    ///< The remote device index of the RDMA device.
     union ibv_gid remote_gid;
+    ///< The remote port attribute of the RDMA device.
     struct ibv_port_attr remote_port_attr;
+    ///< \note useless
     bool is_send;
+    ///< Bootstrap socket file descriptor.
     int bootstrap_fd;
+    ///< Offset of engine of *one* device, make sure bootstrap socket is used by
+    ///< only one engine thread.
     std::atomic<int>* next_install_engine;
   } install_ctx;
 
   // kInstallFlow
   struct {
     FlowID flow_id;
+    ///< The flow object
     void* context;
+    ///< Whether this is a send (connect) or receive (accept).
     bool is_send;
   } install_flow;
 };
@@ -181,7 +189,9 @@ struct ucclRequest {
     // For reducing overhead of PollCtx for RC and Flush operation.
     uint64_t rc_or_flush_done;
   };
+  ///< The flow object.
   void* context;
+  ///< The request pool for this request.
   void* req_pool;
   uint32_t engine_idx;
   union {
@@ -201,6 +211,7 @@ struct ucclRequest {
       uint32_t lkey;
       uint32_t rkey;
       uint32_t rid;
+      ///< Bytes already sent.
       uint32_t sent_offset;
       uint32_t acked_bytes;  // RC only.
     } send;
@@ -501,6 +512,7 @@ class UcclEngine;
 struct RecvWRs {
   struct ibv_recv_wr recv_wrs[kPostRQThreshold];
   struct ibv_sge recv_sges[kPostRQThreshold];
+  ///< Number of WQE can be posted to the receive queue.
   uint32_t post_rq_cnt = 0;
 };
 
@@ -865,8 +877,26 @@ class SharedIOContext {
   int _rc_poll_recv_cq_normal(void);
   int _rc_poll_recv_cq_ex(void);
 
+  /**
+   * @brief Post receive WRs to SRQ.
+   *
+   * This function post receive WRs as many as possible (kPostRQThreshold) to
+   * the receive queue.
+   *
+   * @param[in] force If true, post receive work requests even if only few
+   * (kPostRQThreshold) WRs can be posted.
+   */
   void check_srq(bool force);
 
+  /**
+   * @brief Post receive WRs to control RQ.
+   *
+   * This function post receive WRs as many as possible (kPostRQThreshold) to
+   * the control receive queue.
+   *
+   * @param[in] force If true, post receive work requests even if only few
+   * (kPostRQThreshold) WRs can be posted.
+   */
   void check_ctrl_rq(bool force = false);
 
   inline uint32_t get_retr_hdr_lkey(void) { return retr_hdr_pool_->get_lkey(); }

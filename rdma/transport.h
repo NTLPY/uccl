@@ -30,12 +30,16 @@
 namespace uccl {
 
 struct ConnID {
+  ///< The flow object.
   void* context;
   FlowID flow_id;  // Used for RDMAEndpoint to look up UcclFlow.
   PeerID peer_id;  // Used for UcclEngine to look up RDMAContext.
   int dev;
 };
 
+/**
+ * Memory handle for user memory registration.
+ */
 struct Mhandle {
   struct ibv_mr* mr;
 };
@@ -55,6 +59,7 @@ class Channel {
     Op opcode;
     PeerID peer_id;
     struct ucclRequest* ureq;
+    ///< Wakeup handler
     PollCtx* poll_ctx;
   };
   static_assert(sizeof(Msg) % 4 == 0, "channelMsg must be 32-bit aligned");
@@ -69,7 +74,7 @@ class Channel {
     PeerID peer_id;
 
     union CtrlMeta meta;
-    // Wakeup handler
+    ///< Wakeup handler
     PollCtx* poll_ctx;
   };
   static_assert(sizeof(CtrlMsg) % 4 == 0, "channelMsg must be 32-bit aligned");
@@ -86,8 +91,11 @@ class Channel {
     free(ctrl_cmdq_);
   }
 
+  ///< Command queue for tx requests.
   jring_t* tx_cmdq_;
+  ///< Command queue for rx requests.
   jring_t* rx_cmdq_;
+  ///< Command queue for control messages.
   jring_t* ctrl_cmdq_;
 };
 
@@ -118,21 +126,30 @@ class WrExBuffPool : public BuffPool {
   ~WrExBuffPool() = default;
 };
 
+/**
+ * @brief Immediate data for RDMA WRITE with IMM.
+ *
+ * - HINT: Indicates whether the last chunk of a message.
+ * - CSN:  Chunk Sequence Number.
+ * - RID:  Request ID (4 bits).
+ * - FID:  Flow Index (11 bits).
+ *
+ * ```
+ *     3                   2                   1                   0
+ *   1 0 9 8 7 6 5 4 3 2 1 0 9 8 7 6 5 4 3 2 1 0 9 8 7 6 5 4 3 2 1 0
+ * +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+ * |H|   Reserved    |      CSN      |  RID  |         FID         |
+ * +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+ * ```
+ * Bit layout:
+ * - [31]      HINT (1 bit)
+ * - [30:23]   RESERVED (8 bits)
+ * - [22:15]   CSN (8 bits, or UINT_CSN_BIT)
+ * - [14:11]   RID (4 bits)
+ * - [10:0]    FID (11 bits)
+ */
 class IMMData {
  public:
-  // HINT: Indicates whether the last chunk of a message.
-  // CSN:  Chunk Sequence Number.
-  // RID:  Request ID (4 bits).
-  // FID:  Flow Index (11 bits).
-  // High-----------------32bit------------------Low
-  //  | HINT |  RESERVED  |  CSN  |  RID  |   FID   |
-  //    1bit      8bit       8bit    4bit    11bit
-  // Bit layout:
-  // [31]      HINT (1 bit)
-  // [30:23]   RESERVED (8 bits)
-  // [22:15]   CSN (8 bits, or UINT_CSN_BIT)
-  // [14:11]   RID (4 bits)
-  // [10:0]    FID (11 bits)
   constexpr static int kFID = 0;
   constexpr static int kRID = 11;
   constexpr static int kCSN = 15;
@@ -171,12 +188,21 @@ class IMMData {
   uint32_t imm_data_;
 };
 
+/**
+ * @brief Immediate data for EQDS pull requests.
+ *
+ * - PULL_TARGET: Target for pulling data.
+ *
+ * ```
+ *     3                   2                   1                   0
+ *   1 0 9 8 7 6 5 4 3 2 1 0 9 8 7 6 5 4 3 2 1 0 9 8 7 6 5 4 3 2 1 0
+ * +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+ * |H|  Pull Target  |      CSN      |  RID  |         FID         |
+ * +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+ * ```
+ */
 class IMMDataEQDS : public IMMData {
  public:
-  // PULL_TARGET: Target for pulling data.
-  // High-----------------32bit------------------Low
-  //  | HINT | PULL_TARGET |  CSN  |  RID  |  FID  |
-  //    1bit      8bit        8bit    7bit    8bit
   constexpr static int kPULL_TARGET = kRESERVED;
 
   IMMDataEQDS(uint32_t imm_data) : IMMData(imm_data) {}
@@ -279,7 +305,11 @@ class RDMAContext {
   double nic_ts_ratio_;
   double nic_ts_offset_;
 
+  ///< Consecutive bytes sent by same QP index.
+  ///< @see can_use_last_choice()
   uint32_t consecutive_same_choice_bytes_ = 0;
+  ///< Last choice of QP index.
+  ///< @see can_use_last_choice()
   uint32_t last_qp_choice_ = 0;
 
   uint32_t* engine_unacked_bytes_;
@@ -335,6 +365,17 @@ class RDMAContext {
     return nic_ts_ratio_ * nic_clock + nic_ts_offset_;
   }
 
+  /**
+   * @brief Check if we can use the last choice of QP index.
+   *
+   * This function is used to reduce the overhead of switching QP context,
+   * depending on 2 conditons: 1) The message size is smaller than
+   * kMAXUseCacheQPSize. 2) The total size of consecutive messages using the
+   * same QP index does not exceed kMAXConsecutiveSameChoiceBytes.
+   *
+   * @param[in] msize The message size to be sent.
+   * @return If we can use the last choice of QP index.
+   */
   inline bool can_use_last_choice(uint32_t msize) {
     bool cond1 = msize <= kMAXUseCacheQPSize;
     bool cond2 = consecutive_same_choice_bytes_ + msize <=
@@ -360,7 +401,17 @@ class RDMAContext {
     return distribution(generator);
   }
 
-  // Select a QP index in a power-of-two manner.
+  /**
+   * @brief Select a QP index using power-of-two-choices.
+   *
+   * This function check if we can use the last choice of QP index first.
+   * If we can, return the last choice. Otherwise, randomly select two QP
+   * indices and return the one with smaller RTT.
+   *
+   * @param[in] msize The message size to be sent.
+   * @param[in] subflow_context The context of the subflow.
+   * @return The selected QP index.
+   */
   uint32_t select_qpidx_pot(uint32_t msize, void* subflow_context);
 
   /**
@@ -422,9 +473,12 @@ class RDMAContext {
 
   /**
    * @brief Transmit a message.
-   * @param ureq
-   * @return true message is transmitted successfully.
-   * @return false message is not transmitted successfully.
+   * @param[inout] ureq The request to be transmitted.
+   * @return Whether the message is transmitted completely.
+   *
+   * @see RDMAContext::receiverCC_tx_message()
+   * @see RDMAContext::senderCC_tx_message()
+   * @see RDMAContext::senderCC_tx_read()
    */
   bool tx_message(struct ucclRequest* ureq) {
     if constexpr (kReceiverCCA != RECEIVER_CCA_NONE) {
@@ -438,9 +492,29 @@ class RDMAContext {
   bool senderCC_tx_message(struct ucclRequest* ureq);
   bool senderCC_tx_read(struct ucclRequest* ureq);
 
+  /**
+   * @brief Select a QP to sent for the given subflow.
+   *
+   * This function should be implemented by subclasses.
+   *
+   * @todo For Receiver-driven CCA only.
+   *
+   * @param[in] subflow The subflow to be sent.
+   * @param[in] chunk_size The chunk size to be sent.
+   * @return The selected QP index.
+   */
   virtual uint32_t EventOnSelectPath(SubUcclFlow* subflow,
                                      uint32_t chunk_size) = 0;
 
+  /**
+   * @brief Select a chunk size for next WR of a request.
+   *
+   * This function should be implemented by subclasses.
+   *
+   * @param[in] subflow The subflow to be sent.
+   * @param[in] remaining_bytes The remaining bytes of request to be sent.
+   * @return The selected chunk size.
+   */
   virtual uint32_t EventOnChunkSize(SubUcclFlow* subflow,
                                     uint32_t remaining_bytes) = 0;
 
@@ -511,6 +585,17 @@ class RDMAContext {
 
   std::string to_string();
 
+  /**
+   * @brief Construct a new RDMA Context object.
+   *
+   * @param[in] rto Timer manager for RTO.
+   * @param[out] ob Unacked bytes for the engine.
+   * @param[inout] eqds EQDS instance for credit-based congestion control.
+   * @param[in] dev Device index.
+   * @param[in] engine_offset Offset of engine of *one* device.
+   * @param[in] meta Control metadata for the RDMA context.
+   * @param[inout] io_ctx Shared IO context used for this context.
+   */
   RDMAContext(TimerManager* rto, uint32_t* ob, eqds::EQDS* eqds, int dev,
               uint32_t engine_offset, union CtrlMeta meta,
               SharedIOContext* io_ctx);
@@ -534,11 +619,28 @@ class EQDSRDMAContext : public RDMAContext {
  public:
   using RDMAContext::RDMAContext;
 
+  /**
+   * @brief Select a QP to sent for the given subflow.
+   *
+   * This function uses the power-of-two-choices to select a QP index.
+   *
+   * @see RDMAContext::EventOnSelectPath(), RDMAContext::select_qpidx_pot()
+   */
   uint32_t EventOnSelectPath(SubUcclFlow* subflow,
                              uint32_t chunk_size) override {
     return select_qpidx_pot(chunk_size, subflow);
   }
 
+  /**
+   * @brief Select a chunk size for next WR of a request.
+   *
+   * This function uses the EQDS credit-based congestion control to select
+   * the chunk size.
+   *
+   * If sender CCA is enabled, it also checks if windows is available.
+   *
+   * @see RDMAContext::EventOnChunkSize()
+   */
   uint32_t EventOnChunkSize(SubUcclFlow* subflow,
                             uint32_t remaining_bytes) override {
     uint32_t chunk_size;
@@ -881,13 +983,13 @@ class UcclRDMAEngine {
   void process_ctl_reqs();
 
  private:
-  // Device index
+  ///< Device index
   int dev_;
-  // Engine index
+  ///< Engine index
   uint32_t engine_idx_;
-  // RDMAContext map
+  ///< RDMAContext map
   std::unordered_map<PeerID, RDMAContext*> rdma_ctx_map_;
-  // Control plane channel with RDMAEndpoint.
+  ///< Control plane channel with RDMAEndpoint.
   Channel* channel_;
 
   eqds::EQDS* eqds_;
@@ -899,6 +1001,7 @@ class UcclRDMAEngine {
 
   std::deque<Channel::CtrlMsg> pending_install_flow_works_;
 
+  ///< Shared IO context for all peers.
   SharedIOContext io_ctx_;
 
   // Timestamp of last periodic process execution.
@@ -908,15 +1011,17 @@ class UcclRDMAEngine {
 
   // Timestamp of last clock synchronization.
   uint64_t last_sync_clock_tsc_;
+  ///< Last host clock in nanoseconds.
   uint64_t last_host_clock_;
+  ///< Last NIC clock in nanoseconds.
   uint64_t last_nic_clock_;
-  // RTO disabled
+  ///< RTO disabled
   bool is_no_rto_;
 
   double nic_ts_ratio_ = 0;
   double nic_ts_offset_ = 0;
 
-  // Whether shutdown is requested.
+  ///< Whether shutdown is requested.
   std::atomic<bool> shutdown_{false};
 
   friend class UcclFlow;

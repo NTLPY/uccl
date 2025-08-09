@@ -263,8 +263,13 @@ error:
  * @brief Create a new RDMA context for a given device running on a specific
  * engine.
  *
- * @param dev
- * @param meta
+ * @param[in] rto Timer manager for RTO.
+ * @param[out] engine_unacked_bytes Unacked bytes for the engine.
+ * @param[inout] eqds EQDS instance for credit-based congestion control.
+ * @param[in] dev Device index.
+ * @param[in] engine_offset Offset of engine of *one* device.
+ * @param[in] meta Control metadata for the RDMA context.
+ * @param[inout] io_ctx Shared IO context used for this context.
  * @return RDMAContext*
  */
 RDMAContext* RDMAFactory::CreateContext(TimerManager* rto,

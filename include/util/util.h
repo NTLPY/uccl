@@ -448,11 +448,22 @@ struct FinalAction {
 };
 }  // namespace detail
 
+/**
+ * @brief Create a final action that will be executed when the scope ends.
+ *
+ * @param f The function to be executed.
+ * @return An object that will execute the function when it goes out of scope.
+ */
 template <typename F>
 static inline detail::FinalAction<F> finally(F f) {
   return detail::FinalAction<F>(f);
 }
 
+/**
+ * @brief Spinlock.
+ *
+ * This class provides a simple spinlock implementation using pthread_spinlock_t.
+ */
 class Spin {
  private:
   pthread_spinlock_t spin_;

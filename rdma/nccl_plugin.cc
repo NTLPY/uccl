@@ -27,6 +27,7 @@ class ucclRequestBuffPool : public BuffPool {
   ~ucclRequestBuffPool() = default;
 };
 
+///< Endpoint interface for RDMA communication.
 std::shared_ptr<RDMAEndpoint> ep;
 
 enum ConnState { kConnInit = 0, kConnConnecting, kConnConnected };

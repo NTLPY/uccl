@@ -1067,22 +1067,26 @@ struct PeerInfo {
  * RDMAEndpoint.
  */
 class RDMAEndpoint {
-  constexpr static uint32_t kMaxInflightMsg = 1024 * 256;
+  constexpr static uint32_t kMaxInflightMsg = 1024 * 256; // Message ID & Connection ID
   constexpr static uint32_t kStatsTimerIntervalSec = 2;
   constexpr static uint32_t RC_MAGIC = 0x12345678;
 
+  ///< Target RDMAFactory.
   std::shared_ptr<RDMAFactory> rdma_ctl_;
 
-  // RDMA devices.
+  ///< Number of used RDMA devices.
   int num_devices_;
 
   int num_engines_per_dev_;
-  // Per-engine communication channel
+  ///< Channel for each engine.
   std::vector<Channel*> channel_vec_;
+  ///< Engines.
   std::vector<std::unique_ptr<UcclRDMAEngine>> engine_vec_;
+  ///< Engine id to engine map.
   std::unordered_map<int, std::unique_ptr<UcclRDMAEngine>>
       engine_id_to_engine_map_;
   std::mutex engine_map_mu_;
+  ///< Threads for each
   std::vector<std::unique_ptr<std::thread>> engine_th_vec_;
   std::mutex engine_th_mu_;
 
@@ -1121,6 +1125,9 @@ class RDMAEndpoint {
 
   ~RDMAEndpoint();
 
+  /**
+   * Get number of devices.
+   */
   uint32_t get_num_devices() { return num_devices_; }
 
   int get_best_dev_idx(int gpu_idx) {

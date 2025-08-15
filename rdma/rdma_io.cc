@@ -20,7 +20,9 @@ namespace uccl {
 
 std::shared_ptr<RDMAFactory> rdma_ctl;
 
+///< Interface name for connection setup
 static char uccl_ifname[MAX_IF_NAME_SIZE + 1];
+///< Address for connection setup
 static union socketAddress uccl_ifaddr;
 
 int RDMAFactory::init_devs() {

@@ -550,6 +550,7 @@ struct FactoryDevice {
 class RDMAFactory {
   std::vector<struct FactoryDevice> devices_;
   std::map<int, int> gpu_to_dev_idx_;
+  ///< Number of devices in factory
   int __num_devices = 0;
 
  public:
@@ -557,6 +558,22 @@ class RDMAFactory {
 
   /**
    * @brief Initialize all eligible RDMA devices.
+   *
+   * This function will do the following:
+   * 1. Construct emtry rdma_ctl.
+   * 2. Determine interface name and address for connection setup.
+   * 3. Determine HCAs that user specifies in the environment variable.
+   * 4. Enumerate all RDMA devices and their ports, test following:
+   *     1. Specified by user.
+   *     2. Active.
+   *     3. NUMA node.
+   *     4. CQ EX.
+   *     5. Bandwidth.
+   *     6. GID index.
+   *     7. Test DMA-BUF support.
+   *     8. Push to rdma_ctl->devices_.
+   *
+   * @returns The number of devices initialized.
    */
   static int init_devs();
 

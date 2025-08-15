@@ -9,12 +9,25 @@
 
 namespace uccl {
 
-// Be caseful that only SharedPool with the same T and Sync will share the same
-// thread_local cache.
+/**
+ * @brief A thread-safe shared pool for objects of type T.
+ *
+ * @tparam T The type of objects to be stored in the pool.
+ * @tparam Sync If true, the pool will use a thread-local cache to reduce
+ * contention when pushing and popping objects. If false, the pool will not use
+ *              a thread-local cache, and all operations will be performed
+ * directly on the global pool.
+ *
+ * @note Only SharedPool with the same T and Sync will share the same
+ * thread_local cache.
+ */
 template <typename T, bool Sync = false>
 class SharedPool {
+  ///< Number of items cached per CPU thread.
   constexpr static uint32_t kNumCachedItemsPerCPU = 64;
+  ///< Type of the global pool.
   using global_pool_t = CircularBuffer<T, /* sync = */ false>;
+  ///< Type of the thread-local cache.
   using th_cache_t = CircularBuffer<T, false, kNumCachedItemsPerCPU>;
 
   static inline std::atomic<bool> shutdown_{false};
@@ -46,11 +59,18 @@ class SharedPool {
     inline uint32_t size() { return cache_.size(); }
   };
 
+  ///< Global spinlock to protect the global pool.
   Spin global_spin_;
+  ///< Global pool for all threads.
   global_pool_t global_pool_;
+  ///< Thread-local cache for each CPU thread.
   static thread_local inline ThreadCache th_cache_;
 
  public:
+  /**
+   * @brief Constructor for SharedPool.
+   * @param capacity The maximum number of items in the global pool.
+   */
   SharedPool(uint32_t capacity) : global_pool_(capacity) {}
   ~SharedPool() { shutdown_ = true; }
   void push(T item) {

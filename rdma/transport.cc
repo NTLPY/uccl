@@ -701,16 +701,21 @@ RDMAEndpoint::RDMAEndpoint(int num_engines_per_dev)
 
   rdma_ctl_ = rdma_ctl;
 
+  // Fill ctx_pool_ with kMaxInflightMsg PollCtx objects.
   ctx_pool_ = new SharedPool<PollCtx*, true>(kMaxInflightMsg);
   ctx_pool_buf_ = new uint8_t[kMaxInflightMsg * sizeof(PollCtx)];
   for (int i = 0; i < kMaxInflightMsg; i++) {
     ctx_pool_->push(new (ctx_pool_buf_ + i * sizeof(PollCtx)) PollCtx());
   }
+
+  // Allocate the per-engine resource.
   int total_num_engines = num_devices_ * num_engines_per_dev;
   initialize_resources(total_num_engines);
 
+  // Initialize the channel to engine communication channel.
   for (int i = 0; i < total_num_engines; i++) channel_vec_[i] = new Channel();
 
+  // Initialize the CC.
   if constexpr (kReceiverCCA == RECEIVER_CCA_EQDS) {
     // Receiver-driven congestion control per device.
     for (int i = 0; i < get_num_devices(); i++) {
